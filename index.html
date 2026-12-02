@@ -3,54 +3,57 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Painel de Projetos da Equipe</title>
+  <title>Painel Estratégico — Gestão por Frentes</title>
   
-  <!-- Tailwind CSS via CDN -->
+  <!-- Tailwind CSS -->
   <script src="https://cdn.tailwindcss.com"></script>
   
-  <!-- PapaParse para leitura segura de CSV do Google Sheets -->
+  <!-- PapaParse (Leitura de CSV do Google Sheets) -->
   <script src="https://cdnjs.cloudflare.com/ajax/libs/PapaParse/5.4.1/papaparse.min.js"></script>
   
+  <!-- Chart.js (Gráficos Interativos) -->
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+
   <!-- Ícones Lucide -->
   <script src="https://unpkg.com/lucide@latest"></script>
 
   <style>
-    /* Barra de rolagem discreta para colunas */
     ::-webkit-scrollbar { width: 6px; height: 6px; }
     ::-webkit-scrollbar-track { background: #f1f5f9; }
     ::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 3px; }
     ::-webkit-scrollbar-thumb:hover { background: #94a3b8; }
+    .fade-in { animation: fadeIn 0.25s ease-out; }
+    @keyframes fadeIn {
+      from { opacity: 0; transform: translateY(-8px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
   </style>
 </head>
 <body class="bg-slate-100 text-slate-800 font-sans antialiased min-h-screen flex flex-col">
 
-  <!-- Cabeçalho Superior (Modo Reunião) -->
-  <header class="bg-slate-900 text-white shadow-md sticky top-0 z-20">
+  <!-- Cabeçalho Executivo -->
+  <header class="bg-slate-900 text-white shadow-lg sticky top-0 z-30">
     <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4 flex flex-col md:flex-row md:items-center md:justify-between gap-4">
       <div class="flex items-center gap-3">
-        <div class="bg-indigo-600 p-2 rounded-lg">
-          <i data-lucide="layout-dashboard" class="w-6 h-6 text-white"></i>
+        <div class="bg-indigo-600 p-2.5 rounded-xl shadow-inner">
+          <i data-lucide="layout-grid" class="w-6 h-6 text-white"></i>
         </div>
         <div>
-          <h1 class="text-xl font-bold tracking-tight">Status de Projetos — Equipe</h1>
-          <p class="text-xs text-slate-400 flex items-center gap-2">
+          <h1 class="text-xl font-bold tracking-tight">Painel de Monitoramento — Frentes de Trabalho</h1>
+          <p class="text-xs text-slate-400 flex items-center gap-2 mt-0.5">
             <span id="sync-indicator" class="inline-block w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
-            <span id="last-updated">Sincronizando dados...</span>
+            <span id="last-updated">Sincronizando com Google Sheets...</span>
           </p>
         </div>
       </div>
 
-      <!-- Controles de Reunião: Filtro por Responsável + Atualização Manual -->
       <div class="flex flex-wrap items-center gap-3">
-        <div class="flex items-center gap-2 bg-slate-800 px-3 py-1.5 rounded-lg border border-slate-700">
-          <i data-lucide="user-check" class="w-4 h-4 text-slate-400"></i>
-          <label for="filter-owner" class="text-xs text-slate-300 font-medium">Responsável:</label>
-          <select id="filter-owner" class="bg-transparent text-sm font-semibold text-white focus:outline-none cursor-pointer">
-            <option value="TODOS" class="text-slate-900">Todos da Equipe</option>
-          </select>
-        </div>
+        <button id="btn-overview" onclick="selectFrente(null)" class="hidden bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-xs font-semibold px-3.5 py-2 rounded-lg flex items-center gap-1.5 transition cursor-pointer">
+          <i data-lucide="minimize-2" class="w-3.5 h-3.5"></i>
+          Recolher Frente Selecionada
+        </button>
 
-        <button onclick="fetchSheetData(true)" class="bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold px-3 py-2 rounded-lg flex items-center gap-1.5 transition cursor-pointer">
+        <button onclick="fetchSheetData(true)" class="bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold px-4 py-2 rounded-lg flex items-center gap-1.5 shadow transition cursor-pointer">
           <i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i>
           Atualizar Agora
         </button>
@@ -58,156 +61,287 @@
     </div>
   </header>
 
-  <!-- Conteúdo Principal -->
-  <main class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 flex-1 w-full">
+  <main class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 flex-1 w-full space-y-8">
 
-    <!-- Alerta de Modo Demonstração (aparece enquanto o link não for configurado) -->
-    <div id="demo-banner" class="hidden mb-6 bg-amber-50 border-l-4 border-amber-500 p-4 rounded-r-lg shadow-sm flex items-start justify-between">
-      <div class="flex items-center gap-3">
-        <i data-lucide="alert-triangle" class="w-5 h-5 text-amber-600 shrink-0"></i>
-        <div class="text-sm text-amber-800">
-          <strong>Modo de Demonstração Ativo:</strong> Você está vendo dados fictícios. Abra o arquivo <code>index.html</code> e cole o link CSV do seu Google Sheets na variável <code>SHEET_CSV_URL</code>.
-        </div>
+    <!-- Aviso caso a coluna Frente ainda não exista na planilha -->
+    <div id="missing-frente-banner" class="hidden bg-amber-50 border-l-4 border-amber-500 p-4 rounded-r-xl shadow-sm flex items-start gap-3">
+      <i data-lucide="info" class="w-5 h-5 text-amber-600 shrink-0 mt-0.5"></i>
+      <div class="text-sm text-amber-900">
+        <strong>Atenção à estrutura da planilha:</strong> Foram encontrados projetos sem a coluna <code>Frente</code> preenchida com uma das 5 áreas oficiais. Verifique se o cabeçalho possui a coluna <code>Frente</code> exatamente como instruído.
       </div>
     </div>
 
-    <!-- Indicadores Gerais (KPIs) -->
-    <section class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-8">
-      <div class="bg-white rounded-xl p-5 shadow-sm border border-slate-200 flex items-center justify-between">
-        <div>
-          <p class="text-xs font-semibold uppercase tracking-wider text-slate-400">Em Progresso</p>
-          <p id="kpi-progress" class="text-3xl font-extrabold text-indigo-600 mt-1">0</p>
-        </div>
-        <div class="bg-indigo-50 p-3 rounded-xl text-indigo-600">
-          <i data-lucide="activity" class="w-6 h-6"></i>
-        </div>
+    <!-- 1. Indicadores Globais da Coordenação -->
+    <section>
+      <div class="flex items-center justify-between mb-3">
+        <h2 class="text-xs font-bold uppercase tracking-wider text-slate-500 flex items-center gap-1.5">
+          <i data-lucide="bar-chart-3" class="w-4 h-4 text-indigo-600"></i>
+          Resumo Geral da Equipe
+        </h2>
       </div>
+      <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-4">
+        <div class="bg-white rounded-xl p-4 shadow-sm border border-slate-200">
+          <p class="text-[11px] font-bold uppercase tracking-wider text-slate-400">Total de Projetos</p>
+          <div class="flex items-baseline justify-between mt-2">
+            <p id="kpi-total" class="text-3xl font-extrabold text-slate-800">0</p>
+            <span class="text-xs text-slate-400 font-medium">nas 5 frentes</span>
+          </div>
+        </div>
 
-      <div class="bg-white rounded-xl p-5 shadow-sm border border-slate-200 flex items-center justify-between">
-        <div>
-          <p class="text-xs font-semibold uppercase tracking-wider text-slate-400">Concluídos</p>
-          <p id="kpi-done" class="text-3xl font-extrabold text-emerald-600 mt-1">0</p>
+        <div class="bg-white rounded-xl p-4 shadow-sm border border-slate-200">
+          <p class="text-[11px] font-bold uppercase tracking-wider text-indigo-500">Em Andamento</p>
+          <div class="flex items-baseline justify-between mt-2">
+            <p id="kpi-progress" class="text-3xl font-extrabold text-indigo-600">0</p>
+            <span id="kpi-avg" class="text-xs bg-indigo-50 text-indigo-700 font-bold px-2 py-0.5 rounded-full">Média: 0%</span>
+          </div>
         </div>
-        <div class="bg-emerald-50 p-3 rounded-xl text-emerald-600">
-          <i data-lucide="check-circle-2" class="w-6 h-6"></i>
-        </div>
-      </div>
 
-      <div class="bg-white rounded-xl p-5 shadow-sm border border-slate-200 flex items-center justify-between">
-        <div>
-          <p class="text-xs font-semibold uppercase tracking-wider text-slate-400">Projetos Futuros</p>
-          <p id="kpi-future" class="text-3xl font-extrabold text-amber-600 mt-1">0</p>
+        <div class="bg-white rounded-xl p-4 shadow-sm border border-slate-200">
+          <p class="text-[11px] font-bold uppercase tracking-wider text-emerald-600">Concluídos</p>
+          <div class="flex items-baseline justify-between mt-2">
+            <p id="kpi-done" class="text-3xl font-extrabold text-emerald-600">0</p>
+            <span id="kpi-done-rate" class="text-xs bg-emerald-50 text-emerald-700 font-bold px-2 py-0.5 rounded-full">0% entregue</span>
+          </div>
         </div>
-        <div class="bg-amber-50 p-3 rounded-xl text-amber-600">
-          <i data-lucide="calendar-clock" class="w-6 h-6"></i>
-        </div>
-      </div>
 
-      <div class="bg-white rounded-xl p-5 shadow-sm border border-slate-200 flex items-center justify-between">
-        <div>
-          <p class="text-xs font-semibold uppercase tracking-wider text-slate-400">Média Geral (Ativos)</p>
-          <p id="kpi-avg" class="text-3xl font-extrabold text-slate-800 mt-1">0%</p>
+        <div class="bg-white rounded-xl p-4 shadow-sm border border-slate-200">
+          <p class="text-[11px] font-bold uppercase tracking-wider text-amber-600">Projetos Futuros</p>
+          <div class="flex items-baseline justify-between mt-2">
+            <p id="kpi-future" class="text-3xl font-extrabold text-amber-600">0</p>
+            <span class="text-xs text-slate-400 font-medium">no pipeline</span>
+          </div>
         </div>
-        <div class="bg-slate-100 p-3 rounded-xl text-slate-700">
-          <i data-lucide="trending-up" class="w-6 h-6"></i>
+
+        <div class="bg-white rounded-xl p-4 shadow-sm border border-slate-200 col-span-2 sm:col-span-1">
+          <p class="text-[11px] font-bold uppercase tracking-wider text-rose-500">Atenção ao Prazo</p>
+          <div class="flex items-baseline justify-between mt-2">
+            <p id="kpi-overdue" class="text-3xl font-extrabold text-rose-600">0</p>
+            <span class="text-xs text-slate-400 font-medium">atrasados</span>
+          </div>
         </div>
       </div>
     </section>
 
-    <!-- Colunas do Painel (Em Progresso, Futuros e Finalizados) -->
-    <section class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-      
-      <!-- Coluna Principal: Em Progresso (Ocupa 6 colunas no desktop para destaque na reunião) -->
-      <div class="lg:col-span-6 bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden">
-        <div class="bg-indigo-600 px-5 py-3.5 flex items-center justify-between text-white">
-          <h2 class="font-bold text-base flex items-center gap-2">
-            <i data-lucide="play-circle" class="w-5 h-5"></i>
-            Em Progresso
-          </h2>
-          <span id="badge-progress" class="bg-indigo-800 text-xs font-bold px-2.5 py-0.5 rounded-full">0</span>
-        </div>
-        <div id="list-progress" class="p-4 space-y-4 max-h-[65vh] overflow-y-auto">
-          <!-- Cards inseridos via JS -->
-        </div>
+    <!-- 2. Os 5 Cartões das Frentes Estratégicas -->
+    <section>
+      <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 mb-3">
+        <h2 class="text-xs font-bold uppercase tracking-wider text-slate-500 flex items-center gap-1.5">
+          <i data-lucide="layers" class="w-4 h-4 text-indigo-600"></i>
+          Frentes de Atuação (Clique em um cartão para expandir gráficos e projetos)
+        </h2>
       </div>
 
-      <!-- Coluna Secundária: Projetos Futuros (3 colunas) -->
-      <div class="lg:col-span-3 bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden">
-        <div class="bg-amber-500 px-5 py-3.5 flex items-center justify-between text-white">
-          <h2 class="font-bold text-base flex items-center gap-2">
-            <i data-lucide="clock" class="w-5 h-5"></i>
-            Futuros (Backlog)
-          </h2>
-          <span id="badge-future" class="bg-amber-700 text-xs font-bold px-2.5 py-0.5 rounded-full">0</span>
-        </div>
-        <div id="list-future" class="p-4 space-y-3 max-h-[65vh] overflow-y-auto">
-          <!-- Cards inseridos via JS -->
-        </div>
+      <div id="frentes-grid" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-4">
+        <!-- Renderizado dinamicamente via JS -->
       </div>
-
-      <!-- Coluna Secundária: Projetos Finalizados (3 colunas) -->
-      <div class="lg:col-span-3 bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden">
-        <div class="bg-emerald-600 px-5 py-3.5 flex items-center justify-between text-white">
-          <h2 class="font-bold text-base flex items-center gap-2">
-            <i data-lucide="award" class="w-5 h-5"></i>
-            Finalizados
-          </h2>
-          <span id="badge-done" class="bg-emerald-800 text-xs font-bold px-2.5 py-0.5 rounded-full">0</span>
-        </div>
-        <div id="list-done" class="p-4 space-y-3 max-h-[65vh] overflow-y-auto">
-          <!-- Cards inseridos via JS -->
-        </div>
-      </div>
-
     </section>
+
+    <!-- 3. Painel Expansível da Frente Selecionada (Interativo com Gráficos + Projetos) -->
+    <section id="expanded-frente-panel" class="hidden fade-in bg-white rounded-2xl shadow-md border-2 border-indigo-500 overflow-hidden">
+      <!-- Cabeçalho da Frente Expandida -->
+      <div id="expanded-header" class="bg-slate-900 text-white px-6 py-5 flex flex-col md:flex-row md:items-center md:justify-between gap-4">
+        <div>
+          <div class="flex items-center gap-2">
+            <span class="text-[11px] font-bold uppercase tracking-widest bg-white/15 px-2.5 py-0.5 rounded-full">Frente em Destaque</span>
+            <span id="exp-owner" class="text-xs font-semibold text-indigo-300 flex items-center gap-1"></span>
+          </div>
+          <h2 id="exp-title" class="text-2xl font-extrabold mt-1">Nome da Frente</h2>
+        </div>
+
+        <div class="flex items-center gap-4">
+          <div class="text-right">
+            <p class="text-[11px] uppercase tracking-wider text-slate-400">Avanço Médio dos Ativos</p>
+            <p id="exp-avg" class="text-2xl font-extrabold text-emerald-400">0%</p>
+          </div>
+          <button onclick="selectFrente(null)" class="bg-white/10 hover:bg-white/20 text-white p-2 rounded-lg transition cursor-pointer" title="Fechar detalhes">
+            <i data-lucide="x" class="w-5 h-5"></i>
+          </button>
+        </div>
+      </div>
+
+      <!-- Área de Gráficos da Frente -->
+      <div class="p-6 bg-slate-50 border-b border-slate-200 grid grid-cols-1 lg:grid-cols-12 gap-6">
+        <!-- Gráfico 1: Rosca (Quantidade por Status) -->
+        <div class="lg:col-span-5 bg-white p-5 rounded-xl border border-slate-200 shadow-sm flex flex-col">
+          <h3 class="text-sm font-bold text-slate-700 mb-1 flex items-center gap-2">
+            <i data-lucide="pie-chart" class="w-4 h-4 text-indigo-600"></i>
+            Distribuição de Projetos da Frente
+          </h3>
+          <p class="text-xs text-slate-400 mb-4">Proporção entre entregues, em andamento e futuros</p>
+          <div class="relative h-56 w-full flex-1">
+            <canvas id="chart-frente-status"></canvas>
+          </div>
+        </div>
+
+        <!-- Gráfico 2: Barras Horizontais (Progresso por Projeto) -->
+        <div class="lg:col-span-7 bg-white p-5 rounded-xl border border-slate-200 shadow-sm flex flex-col">
+          <h3 class="text-sm font-bold text-slate-700 mb-1 flex items-center gap-2">
+            <i data-lucide="bar-chart-horizontal" class="w-4 h-4 text-indigo-600"></i>
+            Percentual de Execução por Projeto (%)
+          </h3>
+          <p class="text-xs text-slate-400 mb-4">Comparativo visual de evolução das entregas desta frente</p>
+          <div class="relative h-56 w-full flex-1">
+            <canvas id="chart-frente-projects"></canvas>
+          </div>
+        </div>
+      </div>
+
+      <!-- Listas de Projetos da Frente (Em Andamento, Futuros, Concluídos) -->
+      <div class="p-6 grid grid-cols-1 lg:grid-cols-3 gap-6">
+        <!-- Coluna Em Andamento -->
+        <div class="bg-slate-50 rounded-xl border border-slate-200 overflow-hidden flex flex-col">
+          <div class="bg-indigo-600 text-white px-4 py-3 flex items-center justify-between">
+            <span class="font-bold text-sm flex items-center gap-2">
+              <i data-lucide="play-circle" class="w-4 h-4"></i> Em Andamento
+            </span>
+            <span id="exp-count-progress" class="bg-indigo-800 text-xs font-bold px-2.5 py-0.5 rounded-full">0</span>
+          </div>
+          <div id="exp-list-progress" class="p-4 space-y-3 max-h-96 overflow-y-auto flex-1"></div>
+        </div>
+
+        <!-- Coluna Futuros -->
+        <div class="bg-slate-50 rounded-xl border border-slate-200 overflow-hidden flex flex-col">
+          <div class="bg-amber-500 text-white px-4 py-3 flex items-center justify-between">
+            <span class="font-bold text-sm flex items-center gap-2">
+              <i data-lucide="calendar-clock" class="w-4 h-4"></i> Projetos Futuros
+            </span>
+            <span id="exp-count-future" class="bg-amber-700 text-xs font-bold px-2.5 py-0.5 rounded-full">0</span>
+          </div>
+          <div id="exp-list-future" class="p-4 space-y-3 max-h-96 overflow-y-auto flex-1"></div>
+        </div>
+
+        <!-- Coluna Concluídos -->
+        <div class="bg-slate-50 rounded-xl border border-slate-200 overflow-hidden flex flex-col">
+          <div class="bg-emerald-600 text-white px-4 py-3 flex items-center justify-between">
+            <span class="font-bold text-sm flex items-center gap-2">
+              <i data-lucide="check-circle-2" class="w-4 h-4"></i> Concluídos / Entregues
+            </span>
+            <span id="exp-count-done" class="bg-emerald-800 text-xs font-bold px-2.5 py-0.5 rounded-full">0</span>
+          </div>
+          <div id="exp-list-done" class="p-4 space-y-3 max-h-96 overflow-y-auto flex-1"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 4. Visão Comparativa Geral entre as 5 Frentes -->
+    <section class="bg-white rounded-2xl p-6 shadow-sm border border-slate-200">
+      <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 mb-4">
+        <div>
+          <h2 class="text-base font-bold text-slate-800 flex items-center gap-2">
+            <i data-lucide="bar-chart-2" class="w-5 h-5 text-indigo-600"></i>
+            Panorama Comparativo das 5 Frentes
+          </h2>
+          <p class="text-xs text-slate-500">Volume acumulado de projetos concluídos, em andamento e planejados por frente</p>
+        </div>
+      </div>
+      <div class="relative h-72 w-full">
+        <canvas id="chart-global-overview"></canvas>
+      </div>
+    </section>
+
   </main>
 
   <script>
     // =========================================================================
-    // CONFIGURAÇÃO PRINCIPAL
-    // Cole abaixo o link CSV gerado em: Google Sheets > Arquivo > Compartilhar > Publicar na Web
+    // CONFIGURAÇÃO DO GOOGLE SHEETS (Já preenchido com o seu link CSV)
     // =========================================================================
-    const SHEET_CSV_URL = "https://docs.google.com/spreadsheets/d/e/2PACX-1vSBE6xf51RZg38gnsXbI8L3RrEiKW_qKzzBnf4PE_1R1AvkpKZkcavnXmIVu3dMlPNVw5lChn2uBT5G/pub?output=csv"; 
-    const REFRESH_INTERVAL_MS = 30000; // Atualiza automaticamente a cada 30 segundos
+    const SHEET_CSV_URL = "https://docs.google.com/spreadsheets/d/e/2PACX-1vSBE6xf51RZg38gnsXbI8L3RrEiKW_qKzzBnf4PE_1R1AvkpKZkcavnXmIVu3dMlPNVw5lChn2uBT5G/pub?output=csv";
+    const REFRESH_INTERVAL_MS = 30000; // Atualiza a cada 30 segundos
 
-    let allProjects = [];
-
-    // Dados de exemplo para exibição imediata antes de conectar a planilha
-    const DEMO_DATA = [
-      { ID: "PRJ-01", Projeto: "Migração do Banco de Dados", Responsavel: "Ana Silva", Status: "Em Progresso", Progresso: "75", Inicio: "02/11/2026", Entrega: "18/12/2026", Notas: "Testes de carga concluídos sem falhas." },
-      { ID: "PRJ-02", Projeto: "Novo Portal de Atendimento", Responsavel: "Carlos Souza", Status: "Em Progresso", Progresso: "40", Inicio: "10/11/2026", Entrega: "15/01/2027", Notas: "Aguardando aprovação final do layout mobile." },
-      { ID: "PRJ-03", Projeto: "Automação de Relatórios Financeiros", Responsavel: "Mariana Costa", Status: "Concluído", Progresso: "100", Inicio: "01/10/2026", Entrega: "25/11/2026", Notas: "Entregue antes do prazo; economia de 6h/semana." },
-      { ID: "PRJ-04", Projeto: "Integração API Pagamentos", Responsavel: "Ana Silva", Status: "Futuro", Progresso: "0", Inicio: "10/01/2027", Entrega: "28/02/2027", Notas: "Escopo técnico já validado com fornecedor." },
-      { ID: "PRJ-05", Projeto: "Treinamento Segurança LGPD", Responsavel: "Carlos Souza", Status: "Futuro", Progresso: "0", Inicio: "01/02/2027", Entrega: "15/02/2027", Notas: "Material didático em revisão." },
-      { ID: "PRJ-06", Projeto: "Revisão de Infraestrutura Cloud", Responsavel: "Mariana Costa", Status: "Concluído", Progresso: "100", Inicio: "15/09/2026", Entrega: "10/11/2026", Notas: "Redução de 18% nos custos mensais." }
+    // Definição oficial das 5 Frentes da Equipe
+    const FRENTES_CONFIG = [
+      {
+        id: "PLANEJAMENTO INSTITUCIONAL",
+        nome: "Planejamento Institucional",
+        icone: "compass",
+        corBorda: "border-indigo-500",
+        corBgIcone: "bg-indigo-50 text-indigo-600",
+        corBarra: "bg-indigo-600"
+      },
+      {
+        id: "QUALIDADE INSTITUCIONAL",
+        nome: "Qualidade Institucional",
+        icone: "award",
+        corBorda: "border-emerald-500",
+        corBgIcone: "bg-emerald-50 text-emerald-600",
+        corBarra: "bg-emerald-600"
+      },
+      {
+        id: "GESTAO DE RISCOS",
+        nome: "Gestão de Riscos",
+        icone: "shield-alert",
+        corBorda: "border-rose-500",
+        corBgIcone: "bg-rose-50 text-rose-600",
+        corBarra: "bg-rose-600"
+      },
+      {
+        id: "MAPA DE ATRIBUICOES",
+        nome: "Mapa de Atribuições",
+        icone: "network",
+        corBorda: "border-sky-500",
+        corBgIcone: "bg-sky-50 text-sky-600",
+        corBarra: "bg-sky-600"
+      },
+      {
+        id: "GESTAO DA COORDENACAO",
+        nome: "Gestão da Coordenação",
+        icone: "briefcase",
+        corBorda: "border-violet-500",
+        corBgIcone: "bg-violet-50 text-violet-600",
+        corBarra: "bg-violet-600"
+      }
     ];
 
-    // Inicializa ícones e carrega dados
+    let rawRows = [];
+    let selectedFrenteId = null;
+
+    // Instâncias dos gráficos Chart.js para destruição/atualização limpa
+    let chartStatusInstance = null;
+    let chartProjectsInstance = null;
+    let chartGlobalInstance = null;
+
     document.addEventListener("DOMContentLoaded", () => {
       lucide.createIcons();
       fetchSheetData();
       setInterval(() => fetchSheetData(false), REFRESH_INTERVAL_MS);
-
-      document.getElementById("filter-owner").addEventListener("change", renderDashboard);
     });
 
-    // Busca os dados remotos no Google Sheets
+    // Remove acentos e espaços extras para evitar falhas de digitação na planilha
+    function normalizeText(str) {
+      return (str || "")
+        .toString()
+        .normalize("NFD")
+        .replace(/[\u0300-\u036f]/g, "")
+        .trim()
+        .toUpperCase();
+    }
+
+    // Classifica o status aceitando variações comuns
+    function classifyStatus(statusStr) {
+      const s = normalizeText(statusStr);
+      if (s === "CONCLUIDO" || s === "CONCLUIDA" || s === "ENTREGUE" || s === "FINALIZADO") return "DONE";
+      if (s === "FUTURO" || s === "BACKLOG" || s === "PLANEJADO" || s === "A INICIAR") return "FUTURE";
+      if (s === "EM PROGRESSO" || s === "EM ANDAMENTO" || s === "ANDAMENTO" || s === "ATIVO") return "PROGRESS";
+      return "OTHER";
+    }
+
+    // Verifica se uma data DD/MM/AAAA já venceu
+    function isOverdue(dateStr, statusType) {
+      if (statusType !== "PROGRESS" || !dateStr) return false;
+      const parts = dateStr.trim().split("/");
+      if (parts.length !== 3) return false;
+      const due = new Date(parseInt(parts[2]), parseInt(parts[1]) - 1, parseInt(parts[0]), 23, 59, 59);
+      if (isNaN(due.getTime())) return false;
+      return due < new Date();
+    }
+
+    // Busca dados em tempo real no Google Sheets
     function fetchSheetData(isManual = false) {
       const indicator = document.getElementById("sync-indicator");
       const statusText = document.getElementById("last-updated");
 
-      if (!SHEET_CSV_URL || SHEET_CSV_URL === "COLE_SEU_LINK_CSV_AQUI") {
-        document.getElementById("demo-banner").classList.remove("hidden");
-        allProjects = DEMO_DATA;
-        updateOwnerFilter(allProjects);
-        renderDashboard();
-        statusText.textContent = "Modo Demonstração (Dados locais)";
-        return;
-      }
+      if (isManual) statusText.textContent = "Atualizando dados...";
 
-      if (isManual) statusText.textContent = "Atualizando...";
-
-      // Adiciona timestamp na URL para evitar cache do navegador e garantir tempo real
       const cacheBusterUrl = `${SHEET_CSV_URL}${SHEET_CSV_URL.includes("?") ? "&" : "?"}t=${Date.now()}`;
 
       Papa.parse(cacheBusterUrl, {
@@ -215,145 +349,361 @@
         header: true,
         skipEmptyLines: true,
         complete: function(results) {
-          allProjects = results.data;
-          updateOwnerFilter(allProjects);
-          renderDashboard();
-          
+          rawRows = results.data || [];
+          renderAll();
+
           const now = new Date().toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit", second: "2-digit" });
           indicator.className = "inline-block w-2 h-2 rounded-full bg-emerald-400";
           statusText.textContent = `Sincronizado em tempo real às ${now}`;
         },
         error: function(err) {
-          console.error("Erro ao ler Google Sheets:", err);
+          console.error("Erro ao carregar planilha:", err);
           indicator.className = "inline-block w-2 h-2 rounded-full bg-rose-500";
-          statusText.textContent = "Erro de conexão com a planilha";
+          statusText.textContent = "Erro de conexão com o Google Sheets";
         }
       });
     }
 
-    // Popula o seletor de responsáveis automaticamente
-    function updateOwnerFilter(projects) {
-      const select = document.getElementById("filter-owner");
-      const currentSelection = select.value;
-      const owners = [...new Set(projects.map(p => (p.Responsavel || "").trim()).filter(Boolean))].sort();
+    // Seleciona ou recolhe uma Frente ao clicar no cartão
+    function selectFrente(frenteId) {
+      if (selectedFrenteId === frenteId) {
+        selectedFrenteId = null; // Clicar novamente recolhe
+      } else {
+        selectedFrenteId = frenteId;
+      }
+      renderAll();
 
-      select.innerHTML = `<option value="TODOS" class="text-slate-900">Todos da Equipe</option>`;
-      owners.forEach(owner => {
-        const opt = document.createElement("option");
-        opt.value = owner;
-        opt.textContent = owner;
-        opt.className = "text-slate-900";
-        select.appendChild(opt);
-      });
-
-      if (owners.includes(currentSelection)) {
-        select.value = currentSelection;
+      if (selectedFrenteId) {
+        setTimeout(() => {
+          document.getElementById("expanded-frente-panel").scrollIntoView({ behavior: "smooth", block: "nearest" });
+        }, 80);
       }
     }
 
-    // Renderiza os cards e indicadores na tela
-    function renderDashboard() {
-      const selectedOwner = document.getElementById("filter-owner").value;
+    // Renderização principal do Painel
+    function renderAll() {
+      // Filtra linhas que efetivamente representam projetos (com nome de projeto preenchido)
+      const validProjects = rawRows.filter(r => (r.Projeto || "").trim() !== "");
 
-      const filtered = selectedOwner === "TODOS"
-        ? allProjects
-        : allProjects.filter(p => (p.Responsavel || "").trim() === selectedOwner);
+      // Verifica se há projetos sem Frente reconhecida
+      const validFrenteIds = FRENTES_CONFIG.map(f => f.id);
+      const unmappedProjects = validProjects.filter(p => !validFrenteIds.includes(normalizeText(p.Frente)));
+      const banner = document.getElementById("missing-frente-banner");
+      if (validProjects.length > 0 && unmappedProjects.length === validProjects.length) {
+        banner.classList.remove("hidden");
+      } else {
+        banner.classList.add("hidden");
+      }
 
-      const inProgress = filtered.filter(p => normalizeStatus(p.Status) === "EM PROGRESSO");
-      const future = filtered.filter(p => normalizeStatus(p.Status) === "FUTURO");
-      const done = filtered.filter(p => normalizeStatus(p.Status) === "CONCLUÍDO" || normalizeStatus(p.Status) === "CONCLUIDO");
+      // 1. Calcula KPIs Globais
+      const progressAll = validProjects.filter(p => classifyStatus(p.Status) === "PROGRESS");
+      const doneAll = validProjects.filter(p => classifyStatus(p.Status) === "DONE");
+      const futureAll = validProjects.filter(p => classifyStatus(p.Status) === "FUTURE");
+      const overdueAll = validProjects.filter(p => isOverdue(p.Entrega, classifyStatus(p.Status)));
 
-      // Atualiza KPIs
-      document.getElementById("kpi-progress").textContent = inProgress.length;
-      document.getElementById("kpi-future").textContent = future.length;
-      document.getElementById("kpi-done").textContent = done.length;
-
-      document.getElementById("badge-progress").textContent = inProgress.length;
-      document.getElementById("badge-future").textContent = future.length;
-      document.getElementById("badge-done").textContent = done.length;
-
-      const avgProgress = inProgress.length > 0
-        ? Math.round(inProgress.reduce((acc, p) => acc + (parseInt(p.Progresso) || 0), 0) / inProgress.length)
+      const avgGlobal = progressAll.length > 0
+        ? Math.round(progressAll.reduce((acc, p) => acc + (parseInt(p.Progresso) || 0), 0) / progressAll.length)
         : 0;
-      document.getElementById("kpi-avg").textContent = `${avgProgress}%`;
+      const doneRate = validProjects.length > 0
+        ? Math.round((doneAll.length / validProjects.length) * 100)
+        : 0;
 
-      // Renderiza listas
-      renderProgressCards(inProgress);
-      renderSimpleCards("list-future", future, "amber");
-      renderSimpleCards("list-done", done, "emerald");
-      
+      document.getElementById("kpi-total").textContent = validProjects.length;
+      document.getElementById("kpi-progress").textContent = progressAll.length;
+      document.getElementById("kpi-avg").textContent = `Média: ${avgGlobal}%`;
+      document.getElementById("kpi-done").textContent = doneAll.length;
+      document.getElementById("kpi-done-rate").textContent = `${doneRate}% entregue`;
+      document.getElementById("kpi-future").textContent = futureAll.length;
+      document.getElementById("kpi-overdue").textContent = overdueAll.length;
+
+      // 2. Agrupa dados das 5 Frentes
+      const frentesStats = FRENTES_CONFIG.map(cfg => {
+        const allFrenteRows = rawRows.filter(r => normalizeText(r.Frente) === cfg.id);
+        const projects = allFrenteRows.filter(r => (r.Projeto || "").trim() !== "");
+
+        const owners = [...new Set(allFrenteRows.map(r => (r.Responsavel || "").trim()).filter(Boolean))];
+        const ownerDisplay = owners.length > 0 ? owners.join(", ") : "A definir";
+
+        const inProgress = projects.filter(p => classifyStatus(p.Status) === "PROGRESS");
+        const done = projects.filter(p => classifyStatus(p.Status) === "DONE");
+        const future = projects.filter(p => classifyStatus(p.Status) === "FUTURE");
+
+        const avg = inProgress.length > 0
+          ? Math.round(inProgress.reduce((acc, p) => acc + (parseInt(p.Progresso) || 0), 0) / inProgress.length)
+          : (done.length > 0 && projects.length === done.length ? 100 : 0);
+
+        return {
+          ...cfg,
+          ownerDisplay,
+          projects,
+          inProgress,
+          done,
+          future,
+          avg
+        };
+      });
+
+      // 3. Renderiza os 5 Cartões
+      renderFrenteCards(frentesStats);
+
+      // 4. Renderiza Painel Expandido (se houver frente clicada)
+      const btnOverview = document.getElementById("btn-overview");
+      const expandedPanel = document.getElementById("expanded-frente-panel");
+
+      if (selectedFrenteId) {
+        const activeFrente = frentesStats.find(f => f.id === selectedFrenteId);
+        if (activeFrente) {
+          btnOverview.classList.remove("hidden");
+          expandedPanel.classList.remove("hidden");
+          renderExpandedFrente(activeFrente);
+        }
+      } else {
+        btnOverview.classList.add("hidden");
+        expandedPanel.classList.add("hidden");
+      }
+
+      // 5. Renderiza Gráfico Global Comparativo
+      renderGlobalChart(frentesStats);
+
       lucide.createIcons();
     }
 
-    function normalizeStatus(status) {
-      return (status || "").trim().toUpperCase();
-    }
+    // Renderiza os 5 cartões interativos
+    function renderFrenteCards(frentesStats) {
+      const grid = document.getElementById("frentes-grid");
 
-    // Cards detalhados para projetos em andamento
-    function renderProgressCards(items) {
-      const container = document.getElementById("list-progress");
-      if (items.length === 0) {
-        container.innerHTML = `<p class="text-sm text-slate-400 text-center py-8">Nenhum projeto em andamento para este filtro.</p>`;
-        return;
-      }
+      grid.innerHTML = frentesStats.map(f => {
+        const isSelected = selectedFrenteId === f.id;
+        const ringClass = isSelected
+          ? `ring-2 ring-indigo-600 shadow-lg -translate-y-1 bg-indigo-50/30`
+          : `hover:shadow-md hover:-translate-y-0.5 bg-white`;
 
-      container.innerHTML = items.map(p => {
-        const pct = Math.min(100, Math.max(0, parseInt(p.Progresso) || 0));
         return `
-          <div class="border border-slate-200 rounded-xl p-4 hover:border-indigo-300 transition bg-slate-50/50">
-            <div class="flex items-start justify-between gap-2 mb-2">
-              <div>
-                <span class="text-[11px] font-bold uppercase tracking-wider text-indigo-600 bg-indigo-50 px-2 py-0.5 rounded">${p.ID || "PROJ"}</span>
-                <h3 class="font-bold text-slate-900 text-base mt-1">${p.Projeto || "Sem título"}</h3>
+          <div onclick="selectFrente('${f.id}')" 
+               class="${ringClass} rounded-2xl p-5 border border-slate-200 border-t-4 ${f.corBorda} transition-all duration-200 cursor-pointer flex flex-col justify-between">
+            <div>
+              <div class="flex items-start justify-between gap-2 mb-3">
+                <div class="p-2.5 rounded-xl ${f.corBgIcone}">
+                  <i data-lucide="${f.icone}" class="w-5 h-5"></i>
+                </div>
+                <span class="text-xs font-bold px-2.5 py-1 rounded-full bg-slate-100 text-slate-700">
+                  ${f.projects.length} proj.
+                </span>
               </div>
-              <span class="text-sm font-extrabold text-indigo-700 bg-indigo-100 px-2.5 py-1 rounded-lg">${pct}%</span>
+
+              <h3 class="font-bold text-slate-900 text-base leading-snug mb-1">${f.nome}</h3>
+              <p class="text-xs text-slate-500 flex items-center gap-1.5 mb-4">
+                <i data-lucide="user" class="w-3.5 h-3.5 text-slate-400 shrink-0"></i>
+                <span class="truncate font-medium text-slate-700" title="${f.ownerDisplay}">${f.ownerDisplay}</span>
+              </p>
             </div>
 
-            <!-- Barra de Progresso -->
-            <div class="w-full bg-slate-200 rounded-full h-2.5 mb-3 overflow-hidden">
-              <div class="bg-indigo-600 h-2.5 rounded-full transition-all duration-500" style="width: ${pct}%"></div>
-            </div>
+            <div>
+              <!-- Barra de avanço médio da Frente -->
+              <div class="flex items-center justify-between text-[11px] font-semibold text-slate-500 mb-1">
+                <span>Avanço Médio</span>
+                <span class="text-slate-800 font-bold">${f.avg}%</span>
+              </div>
+              <div class="w-full bg-slate-200 rounded-full h-2 mb-4 overflow-hidden">
+                <div class="${f.corBarra} h-2 rounded-full transition-all duration-500" style="width: ${f.avg}%"></div>
+              </div>
 
-            <div class="flex flex-wrap items-center justify-between text-xs text-slate-600 gap-2 mb-2">
-              <span class="flex items-center gap-1 font-medium">
-                <i data-lucide="user" class="w-3.5 h-3.5 text-slate-400"></i> ${p.Responsavel || "Não definido"}
-              </span>
-              <span class="flex items-center gap-1">
-                <i data-lucide="calendar" class="w-3.5 h-3.5 text-slate-400"></i> Entrega: <strong>${p.Entrega || "-"}</strong>
-              </span>
-            </div>
+              <!-- Mini contadores de status -->
+              <div class="grid grid-cols-3 gap-1.5 text-center border-t border-slate-100 pt-3">
+                <div class="bg-emerald-50 rounded-lg py-1.5 px-1">
+                  <p class="text-xs font-extrabold text-emerald-700">${f.done.length}</p>
+                  <p class="text-[10px] text-emerald-600 font-medium">Entregues</p>
+                </div>
+                <div class="bg-indigo-50 rounded-lg py-1.5 px-1">
+                  <p class="text-xs font-extrabold text-indigo-700">${f.inProgress.length}</p>
+                  <p class="text-[10px] text-indigo-600 font-medium">Ativos</p>
+                </div>
+                <div class="bg-amber-50 rounded-lg py-1.5 px-1">
+                  <p class="text-xs font-extrabold text-amber-700">${f.future.length}</p>
+                  <p class="text-[10px] text-amber-600 font-medium">Futuros</p>
+                </div>
+              </div>
 
-            ${p.Notas ? `<p class="text-xs text-slate-500 bg-white p-2.5 rounded-lg border border-slate-100 mt-2">${p.Notas}</p>` : ""}
+              <div class="mt-3 text-center">
+                <span class="text-[11px] font-bold ${isSelected ? 'text-indigo-700' : 'text-slate-400'} flex items-center justify-center gap-1">
+                  ${isSelected ? 'Ocultar painel detalhado' : 'Ver gráficos e projetos'}
+                  <i data-lucide="${isSelected ? 'chevron-up' : 'chevron-down'}" class="w-3.5 h-3.5"></i>
+                </span>
+              </div>
+            </div>
           </div>
         `;
       }).join("");
     }
 
-    // Cards compactos para projetos Futuros e Finalizados
-    function renderSimpleCards(containerId, items, theme) {
+    // Preenche o Painel Expansível com Gráficos e Projetos da Frente clicada
+    function renderExpandedFrente(frente) {
+      document.getElementById("exp-title").textContent = frente.nome;
+      document.getElementById("exp-owner").innerHTML = `Responsável: <strong class="text-white ml-1">${frente.ownerDisplay}</strong>`;
+      document.getElementById("exp-avg").textContent = `${frente.avg}%`;
+
+      document.getElementById("exp-count-progress").textContent = frente.inProgress.length;
+      document.getElementById("exp-count-future").textContent = frente.future.length;
+      document.getElementById("exp-count-done").textContent = frente.done.length;
+
+      // Renderiza Cards nas 3 colunas da Frente
+      renderProjectList("exp-list-progress", frente.inProgress, "PROGRESS");
+      renderProjectList("exp-list-future", frente.future, "FUTURE");
+      renderProjectList("exp-list-done", frente.done, "DONE");
+
+      // Gráfico 1: Rosca (Status da Frente)
+      const ctxStatus = document.getElementById("chart-frente-status").getContext("2d");
+      if (chartStatusInstance) chartStatusInstance.destroy();
+
+      chartStatusInstance = new Chart(ctxStatus, {
+        type: "doughnut",
+        data: {
+          labels: ["Concluídos", "Em Andamento", "Futuros"],
+          datasets: [{
+            data: [frente.done.length, frente.inProgress.length, frente.future.length],
+            backgroundColor: ["#059669", "#4f46e5", "#f59e0b"],
+            borderWidth: 2,
+            borderColor: "#ffffff"
+          }]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          cutout: "62%",
+          plugins: {
+            legend: { position: "bottom", labels: { boxWidth: 12, font: { size: 12 } } }
+          }
+        }
+      });
+
+      // Gráfico 2: Barras Horizontais (Progresso de cada projeto da Frente)
+      const ctxProj = document.getElementById("chart-frente-projects").getContext("2d");
+      if (chartProjectsInstance) chartProjectsInstance.destroy();
+
+      const labelsProj = frente.projects.map(p => {
+        const name = p.Projeto || "Sem nome";
+        return name.length > 28 ? name.substring(0, 28) + "..." : name;
+      });
+      const dataProj = frente.projects.map(p => {
+        if (classifyStatus(p.Status) === "DONE") return 100;
+        return Math.min(100, Math.max(0, parseInt(p.Progresso) || 0));
+      });
+      const colorsProj = frente.projects.map(p => {
+        const st = classifyStatus(p.Status);
+        if (st === "DONE") return "#059669";
+        if (st === "FUTURE") return "#f59e0b";
+        return "#4f46e5";
+      });
+
+      chartProjectsInstance = new Chart(ctxProj, {
+        type: "bar",
+        data: {
+          labels: labelsProj.length ? labelsProj : ["Nenhum projeto cadastrado"],
+          datasets: [{
+            label: "Progresso (%)",
+            data: labelsProj.length ? dataProj : [0],
+            backgroundColor: labelsProj.length ? colorsProj : ["#cbd5e1"],
+            borderRadius: 6,
+            barThickness: 18
+          }]
+        },
+        options: {
+          indexAxis: "y",
+          responsive: true,
+          maintainAspectRatio: false,
+          scales: {
+            x: { min: 0, max: 100, ticks: { callback: v => v + "%" } }
+          },
+          plugins: {
+            legend: { display: false }
+          }
+        }
+      });
+    }
+
+    // Renderiza cards individuais de projetos dentro da frente expandida
+    function renderProjectList(containerId, items, type) {
       const container = document.getElementById(containerId);
       if (items.length === 0) {
-        container.innerHTML = `<p class="text-xs text-slate-400 text-center py-6">Nenhum item registrado.</p>`;
+        container.innerHTML = `<p class="text-xs text-slate-400 text-center py-8">Nenhum projeto nesta categoria.</p>`;
         return;
       }
 
-      const badgeColor = theme === "emerald" ? "text-emerald-700 bg-emerald-50" : "text-amber-700 bg-amber-50";
-      const dateLabel = theme === "emerald" ? "Concluído em" : "Início previsto";
-      const dateValue = (p) => theme === "emerald" ? (p.Entrega || "-") : (p.Inicio || "-");
+      container.innerHTML = items.map(p => {
+        const pct = type === "DONE" ? 100 : Math.min(100, Math.max(0, parseInt(p.Progresso) || 0));
+        const late = isOverdue(p.Entrega, type);
 
-      container.innerHTML = items.map(p => `
-        <div class="border border-slate-200 rounded-lg p-3.5 hover:shadow-sm transition bg-white">
-          <div class="flex items-center justify-between gap-2 mb-1">
-            <span class="text-[10px] font-bold uppercase px-1.5 py-0.5 rounded ${badgeColor}">${p.ID || "PROJ"}</span>
-            <span class="text-[11px] text-slate-400">${dateLabel}: <strong class="text-slate-600">${dateValue(p)}</strong></span>
+        return `
+          <div class="bg-white rounded-xl p-3.5 border ${late ? 'border-rose-300 bg-rose-50/20' : 'border-slate-200'} shadow-sm">
+            <div class="flex items-start justify-between gap-2 mb-1.5">
+              <span class="text-[10px] font-bold uppercase px-2 py-0.5 rounded bg-slate-100 text-slate-600">${p.ID || "PROJ"}</span>
+              <div class="flex items-center gap-1.5">
+                ${late ? `<span class="text-[10px] font-bold bg-rose-100 text-rose-700 px-2 py-0.5 rounded">Atrasado</span>` : ""}
+                <span class="text-xs font-extrabold text-slate-700">${pct}%</span>
+              </div>
+            </div>
+
+            <h4 class="font-bold text-slate-800 text-sm leading-snug mb-2">${p.Projeto || "Sem título"}</h4>
+
+            ${type === "PROGRESS" ? `
+              <div class="w-full bg-slate-200 rounded-full h-1.5 mb-2.5 overflow-hidden">
+                <div class="${late ? 'bg-rose-500' : 'bg-indigo-600'} h-1.5 rounded-full" style="width: ${pct}%"></div>
+              </div>
+            ` : ""}
+
+            <div class="flex flex-wrap items-center justify-between text-[11px] text-slate-500 gap-1">
+              <span><strong class="text-slate-600">Início:</strong> ${p.Inicio || "-"}</span>
+              <span><strong class="text-slate-600">Entrega:</strong> ${p.Entrega || "-"}</span>
+            </div>
+
+            ${p.Notas ? `<p class="text-[11px] text-slate-600 bg-slate-50 p-2 rounded-lg border border-slate-100 mt-2">${p.Notas}</p>` : ""}
           </div>
-          <h3 class="font-semibold text-slate-800 text-sm leading-snug">${p.Projeto || "Sem título"}</h3>
-          <p class="text-xs text-slate-500 mt-1.5 flex items-center gap-1">
-            <i data-lucide="user" class="w-3 h-3 text-slate-400"></i> ${p.Responsavel || "-"}
-          </p>
-          ${p.Notas ? `<p class="text-[11px] text-slate-500 mt-2 pt-2 border-t border-slate-100">${p.Notas}</p>` : ""}
-        </div>
-      `).join("");
+        `;
+      }).join("");
+    }
+
+    // Renderiza Gráfico Comparativo Geral entre todas as 5 Frentes
+    function renderGlobalChart(frentesStats) {
+      const ctxGlobal = document.getElementById("chart-global-overview").getContext("2d");
+      if (chartGlobalInstance) chartGlobalInstance.destroy();
+
+      chartGlobalInstance = new Chart(ctxGlobal, {
+        type: "bar",
+        data: {
+          labels: frentesStats.map(f => f.nome),
+          datasets: [
+            {
+              label: "Concluídos",
+              data: frentesStats.map(f => f.done.length),
+              backgroundColor: "#059669",
+              borderRadius: 4
+            },
+            {
+              label: "Em Andamento",
+              data: frentesStats.map(f => f.inProgress.length),
+              backgroundColor: "#4f46e5",
+              borderRadius: 4
+            },
+            {
+              label: "Futuros",
+              data: frentesStats.map(f => f.future.length),
+              backgroundColor: "#f59e0b",
+              borderRadius: 4
+            }
+          ]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          scales: {
+            x: { stacked: false },
+            y: { beginAtZero: true, ticks: { stepSize: 1 } }
+          },
+          plugins: {
+            legend: { position: "top" }
+          }
+        }
+      });
     }
   </script>
 </body>
