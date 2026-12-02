@@ -1,0 +1,360 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Painel de Projetos da Equipe</title>
+  
+  <!-- Tailwind CSS via CDN -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  
+  <!-- PapaParse para leitura segura de CSV do Google Sheets -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/PapaParse/5.4.1/papaparse.min.js"></script>
+  
+  <!-- Ícones Lucide -->
+  <script src="https://unpkg.com/lucide@latest"></script>
+
+  <style>
+    /* Barra de rolagem discreta para colunas */
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: #f1f5f9; }
+    ::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 3px; }
+    ::-webkit-scrollbar-thumb:hover { background: #94a3b8; }
+  </style>
+</head>
+<body class="bg-slate-100 text-slate-800 font-sans antialiased min-h-screen flex flex-col">
+
+  <!-- Cabeçalho Superior (Modo Reunião) -->
+  <header class="bg-slate-900 text-white shadow-md sticky top-0 z-20">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4 flex flex-col md:flex-row md:items-center md:justify-between gap-4">
+      <div class="flex items-center gap-3">
+        <div class="bg-indigo-600 p-2 rounded-lg">
+          <i data-lucide="layout-dashboard" class="w-6 h-6 text-white"></i>
+        </div>
+        <div>
+          <h1 class="text-xl font-bold tracking-tight">Status de Projetos — Equipe</h1>
+          <p class="text-xs text-slate-400 flex items-center gap-2">
+            <span id="sync-indicator" class="inline-block w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
+            <span id="last-updated">Sincronizando dados...</span>
+          </p>
+        </div>
+      </div>
+
+      <!-- Controles de Reunião: Filtro por Responsável + Atualização Manual -->
+      <div class="flex flex-wrap items-center gap-3">
+        <div class="flex items-center gap-2 bg-slate-800 px-3 py-1.5 rounded-lg border border-slate-700">
+          <i data-lucide="user-check" class="w-4 h-4 text-slate-400"></i>
+          <label for="filter-owner" class="text-xs text-slate-300 font-medium">Responsável:</label>
+          <select id="filter-owner" class="bg-transparent text-sm font-semibold text-white focus:outline-none cursor-pointer">
+            <option value="TODOS" class="text-slate-900">Todos da Equipe</option>
+          </select>
+        </div>
+
+        <button onclick="fetchSheetData(true)" class="bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold px-3 py-2 rounded-lg flex items-center gap-1.5 transition cursor-pointer">
+          <i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i>
+          Atualizar Agora
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- Conteúdo Principal -->
+  <main class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 flex-1 w-full">
+
+    <!-- Alerta de Modo Demonstração (aparece enquanto o link não for configurado) -->
+    <div id="demo-banner" class="hidden mb-6 bg-amber-50 border-l-4 border-amber-500 p-4 rounded-r-lg shadow-sm flex items-start justify-between">
+      <div class="flex items-center gap-3">
+        <i data-lucide="alert-triangle" class="w-5 h-5 text-amber-600 shrink-0"></i>
+        <div class="text-sm text-amber-800">
+          <strong>Modo de Demonstração Ativo:</strong> Você está vendo dados fictícios. Abra o arquivo <code>index.html</code> e cole o link CSV do seu Google Sheets na variável <code>SHEET_CSV_URL</code>.
+        </div>
+      </div>
+    </div>
+
+    <!-- Indicadores Gerais (KPIs) -->
+    <section class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-8">
+      <div class="bg-white rounded-xl p-5 shadow-sm border border-slate-200 flex items-center justify-between">
+        <div>
+          <p class="text-xs font-semibold uppercase tracking-wider text-slate-400">Em Progresso</p>
+          <p id="kpi-progress" class="text-3xl font-extrabold text-indigo-600 mt-1">0</p>
+        </div>
+        <div class="bg-indigo-50 p-3 rounded-xl text-indigo-600">
+          <i data-lucide="activity" class="w-6 h-6"></i>
+        </div>
+      </div>
+
+      <div class="bg-white rounded-xl p-5 shadow-sm border border-slate-200 flex items-center justify-between">
+        <div>
+          <p class="text-xs font-semibold uppercase tracking-wider text-slate-400">Concluídos</p>
+          <p id="kpi-done" class="text-3xl font-extrabold text-emerald-600 mt-1">0</p>
+        </div>
+        <div class="bg-emerald-50 p-3 rounded-xl text-emerald-600">
+          <i data-lucide="check-circle-2" class="w-6 h-6"></i>
+        </div>
+      </div>
+
+      <div class="bg-white rounded-xl p-5 shadow-sm border border-slate-200 flex items-center justify-between">
+        <div>
+          <p class="text-xs font-semibold uppercase tracking-wider text-slate-400">Projetos Futuros</p>
+          <p id="kpi-future" class="text-3xl font-extrabold text-amber-600 mt-1">0</p>
+        </div>
+        <div class="bg-amber-50 p-3 rounded-xl text-amber-600">
+          <i data-lucide="calendar-clock" class="w-6 h-6"></i>
+        </div>
+      </div>
+
+      <div class="bg-white rounded-xl p-5 shadow-sm border border-slate-200 flex items-center justify-between">
+        <div>
+          <p class="text-xs font-semibold uppercase tracking-wider text-slate-400">Média Geral (Ativos)</p>
+          <p id="kpi-avg" class="text-3xl font-extrabold text-slate-800 mt-1">0%</p>
+        </div>
+        <div class="bg-slate-100 p-3 rounded-xl text-slate-700">
+          <i data-lucide="trending-up" class="w-6 h-6"></i>
+        </div>
+      </div>
+    </section>
+
+    <!-- Colunas do Painel (Em Progresso, Futuros e Finalizados) -->
+    <section class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+      
+      <!-- Coluna Principal: Em Progresso (Ocupa 6 colunas no desktop para destaque na reunião) -->
+      <div class="lg:col-span-6 bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden">
+        <div class="bg-indigo-600 px-5 py-3.5 flex items-center justify-between text-white">
+          <h2 class="font-bold text-base flex items-center gap-2">
+            <i data-lucide="play-circle" class="w-5 h-5"></i>
+            Em Progresso
+          </h2>
+          <span id="badge-progress" class="bg-indigo-800 text-xs font-bold px-2.5 py-0.5 rounded-full">0</span>
+        </div>
+        <div id="list-progress" class="p-4 space-y-4 max-h-[65vh] overflow-y-auto">
+          <!-- Cards inseridos via JS -->
+        </div>
+      </div>
+
+      <!-- Coluna Secundária: Projetos Futuros (3 colunas) -->
+      <div class="lg:col-span-3 bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden">
+        <div class="bg-amber-500 px-5 py-3.5 flex items-center justify-between text-white">
+          <h2 class="font-bold text-base flex items-center gap-2">
+            <i data-lucide="clock" class="w-5 h-5"></i>
+            Futuros (Backlog)
+          </h2>
+          <span id="badge-future" class="bg-amber-700 text-xs font-bold px-2.5 py-0.5 rounded-full">0</span>
+        </div>
+        <div id="list-future" class="p-4 space-y-3 max-h-[65vh] overflow-y-auto">
+          <!-- Cards inseridos via JS -->
+        </div>
+      </div>
+
+      <!-- Coluna Secundária: Projetos Finalizados (3 colunas) -->
+      <div class="lg:col-span-3 bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden">
+        <div class="bg-emerald-600 px-5 py-3.5 flex items-center justify-between text-white">
+          <h2 class="font-bold text-base flex items-center gap-2">
+            <i data-lucide="award" class="w-5 h-5"></i>
+            Finalizados
+          </h2>
+          <span id="badge-done" class="bg-emerald-800 text-xs font-bold px-2.5 py-0.5 rounded-full">0</span>
+        </div>
+        <div id="list-done" class="p-4 space-y-3 max-h-[65vh] overflow-y-auto">
+          <!-- Cards inseridos via JS -->
+        </div>
+      </div>
+
+    </section>
+  </main>
+
+  <script>
+    // =========================================================================
+    // CONFIGURAÇÃO PRINCIPAL
+    // Cole abaixo o link CSV gerado em: Google Sheets > Arquivo > Compartilhar > Publicar na Web
+    // =========================================================================
+    const SHEET_CSV_URL = https://docs.google.com/spreadsheets/d/e/2PACX-1vSBE6xf51RZg38gnsXbI8L3RrEiKW_qKzzBnf4PE_1R1AvkpKZkcavnXmIVu3dMlPNVw5lChn2uBT5G/pub?output=csv; 
+    const REFRESH_INTERVAL_MS = 30000; // Atualiza automaticamente a cada 30 segundos
+
+    let allProjects = [];
+
+    // Dados de exemplo para exibição imediata antes de conectar a planilha
+    const DEMO_DATA = [
+      { ID: "PRJ-01", Projeto: "Migração do Banco de Dados", Responsavel: "Ana Silva", Status: "Em Progresso", Progresso: "75", Inicio: "02/11/2026", Entrega: "18/12/2026", Notas: "Testes de carga concluídos sem falhas." },
+      { ID: "PRJ-02", Projeto: "Novo Portal de Atendimento", Responsavel: "Carlos Souza", Status: "Em Progresso", Progresso: "40", Inicio: "10/11/2026", Entrega: "15/01/2027", Notas: "Aguardando aprovação final do layout mobile." },
+      { ID: "PRJ-03", Projeto: "Automação de Relatórios Financeiros", Responsavel: "Mariana Costa", Status: "Concluído", Progresso: "100", Inicio: "01/10/2026", Entrega: "25/11/2026", Notas: "Entregue antes do prazo; economia de 6h/semana." },
+      { ID: "PRJ-04", Projeto: "Integração API Pagamentos", Responsavel: "Ana Silva", Status: "Futuro", Progresso: "0", Inicio: "10/01/2027", Entrega: "28/02/2027", Notas: "Escopo técnico já validado com fornecedor." },
+      { ID: "PRJ-05", Projeto: "Treinamento Segurança LGPD", Responsavel: "Carlos Souza", Status: "Futuro", Progresso: "0", Inicio: "01/02/2027", Entrega: "15/02/2027", Notas: "Material didático em revisão." },
+      { ID: "PRJ-06", Projeto: "Revisão de Infraestrutura Cloud", Responsavel: "Mariana Costa", Status: "Concluído", Progresso: "100", Inicio: "15/09/2026", Entrega: "10/11/2026", Notas: "Redução de 18% nos custos mensais." }
+    ];
+
+    // Inicializa ícones e carrega dados
+    document.addEventListener("DOMContentLoaded", () => {
+      lucide.createIcons();
+      fetchSheetData();
+      setInterval(() => fetchSheetData(false), REFRESH_INTERVAL_MS);
+
+      document.getElementById("filter-owner").addEventListener("change", renderDashboard);
+    });
+
+    // Busca os dados remotos no Google Sheets
+    function fetchSheetData(isManual = false) {
+      const indicator = document.getElementById("sync-indicator");
+      const statusText = document.getElementById("last-updated");
+
+      if (!SHEET_CSV_URL || SHEET_CSV_URL === https://docs.google.com/spreadsheets/d/e/2PACX-1vSBE6xf51RZg38gnsXbI8L3RrEiKW_qKzzBnf4PE_1R1AvkpKZkcavnXmIVu3dMlPNVw5lChn2uBT5G/pub?output=csv) {
+        document.getElementById("demo-banner").classList.remove("hidden");
+        allProjects = DEMO_DATA;
+        updateOwnerFilter(allProjects);
+        renderDashboard();
+        statusText.textContent = "Modo Demonstração (Dados locais)";
+        return;
+      }
+
+      if (isManual) statusText.textContent = "Atualizando...";
+
+      // Adiciona timestamp na URL para evitar cache do navegador e garantir tempo real
+      const cacheBusterUrl = `${SHEET_CSV_URL}${SHEET_CSV_URL.includes("?") ? "&" : "?"}t=${Date.now()}`;
+
+      Papa.parse(cacheBusterUrl, {
+        download: true,
+        header: true,
+        skipEmptyLines: true,
+        complete: function(results) {
+          allProjects = results.data;
+          updateOwnerFilter(allProjects);
+          renderDashboard();
+          
+          const now = new Date().toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+          indicator.className = "inline-block w-2 h-2 rounded-full bg-emerald-400";
+          statusText.textContent = `Sincronizado em tempo real às ${now}`;
+        },
+        error: function(err) {
+          console.error("Erro ao ler Google Sheets:", err);
+          indicator.className = "inline-block w-2 h-2 rounded-full bg-rose-500";
+          statusText.textContent = "Erro de conexão com a planilha";
+        }
+      });
+    }
+
+    // Popula o seletor de responsáveis automaticamente
+    function updateOwnerFilter(projects) {
+      const select = document.getElementById("filter-owner");
+      const currentSelection = select.value;
+      const owners = [...new Set(projects.map(p => (p.Responsavel || "").trim()).filter(Boolean))].sort();
+
+      select.innerHTML = `<option value="TODOS" class="text-slate-900">Todos da Equipe</option>`;
+      owners.forEach(owner => {
+        const opt = document.createElement("option");
+        opt.value = owner;
+        opt.textContent = owner;
+        opt.className = "text-slate-900";
+        select.appendChild(opt);
+      });
+
+      if (owners.includes(currentSelection)) {
+        select.value = currentSelection;
+      }
+    }
+
+    // Renderiza os cards e indicadores na tela
+    function renderDashboard() {
+      const selectedOwner = document.getElementById("filter-owner").value;
+
+      const filtered = selectedOwner === "TODOS"
+        ? allProjects
+        : allProjects.filter(p => (p.Responsavel || "").trim() === selectedOwner);
+
+      const inProgress = filtered.filter(p => normalizeStatus(p.Status) === "EM PROGRESSO");
+      const future = filtered.filter(p => normalizeStatus(p.Status) === "FUTURO");
+      const done = filtered.filter(p => normalizeStatus(p.Status) === "CONCLUÍDO" || normalizeStatus(p.Status) === "CONCLUIDO");
+
+      // Atualiza KPIs
+      document.getElementById("kpi-progress").textContent = inProgress.length;
+      document.getElementById("kpi-future").textContent = future.length;
+      document.getElementById("kpi-done").textContent = done.length;
+
+      document.getElementById("badge-progress").textContent = inProgress.length;
+      document.getElementById("badge-future").textContent = future.length;
+      document.getElementById("badge-done").textContent = done.length;
+
+      const avgProgress = inProgress.length > 0
+        ? Math.round(inProgress.reduce((acc, p) => acc + (parseInt(p.Progresso) || 0), 0) / inProgress.length)
+        : 0;
+      document.getElementById("kpi-avg").textContent = `${avgProgress}%`;
+
+      // Renderiza listas
+      renderProgressCards(inProgress);
+      renderSimpleCards("list-future", future, "amber");
+      renderSimpleCards("list-done", done, "emerald");
+      
+      lucide.createIcons();
+    }
+
+    function normalizeStatus(status) {
+      return (status || "").trim().toUpperCase();
+    }
+
+    // Cards detalhados para projetos em andamento
+    function renderProgressCards(items) {
+      const container = document.getElementById("list-progress");
+      if (items.length === 0) {
+        container.innerHTML = `<p class="text-sm text-slate-400 text-center py-8">Nenhum projeto em andamento para este filtro.</p>`;
+        return;
+      }
+
+      container.innerHTML = items.map(p => {
+        const pct = Math.min(100, Math.max(0, parseInt(p.Progresso) || 0));
+        return `
+          <div class="border border-slate-200 rounded-xl p-4 hover:border-indigo-300 transition bg-slate-50/50">
+            <div class="flex items-start justify-between gap-2 mb-2">
+              <div>
+                <span class="text-[11px] font-bold uppercase tracking-wider text-indigo-600 bg-indigo-50 px-2 py-0.5 rounded">${p.ID || "PROJ"}</span>
+                <h3 class="font-bold text-slate-900 text-base mt-1">${p.Projeto || "Sem título"}</h3>
+              </div>
+              <span class="text-sm font-extrabold text-indigo-700 bg-indigo-100 px-2.5 py-1 rounded-lg">${pct}%</span>
+            </div>
+
+            <!-- Barra de Progresso -->
+            <div class="w-full bg-slate-200 rounded-full h-2.5 mb-3 overflow-hidden">
+              <div class="bg-indigo-600 h-2.5 rounded-full transition-all duration-500" style="width: ${pct}%"></div>
+            </div>
+
+            <div class="flex flex-wrap items-center justify-between text-xs text-slate-600 gap-2 mb-2">
+              <span class="flex items-center gap-1 font-medium">
+                <i data-lucide="user" class="w-3.5 h-3.5 text-slate-400"></i> ${p.Responsavel || "Não definido"}
+              </span>
+              <span class="flex items-center gap-1">
+                <i data-lucide="calendar" class="w-3.5 h-3.5 text-slate-400"></i> Entrega: <strong>${p.Entrega || "-"}</strong>
+              </span>
+            </div>
+
+            ${p.Notas ? `<p class="text-xs text-slate-500 bg-white p-2.5 rounded-lg border border-slate-100 mt-2">${p.Notas}</p>` : ""}
+          </div>
+        `;
+      }).join("");
+    }
+
+    // Cards compactos para projetos Futuros e Finalizados
+    function renderSimpleCards(containerId, items, theme) {
+      const container = document.getElementById(containerId);
+      if (items.length === 0) {
+        container.innerHTML = `<p class="text-xs text-slate-400 text-center py-6">Nenhum item registrado.</p>`;
+        return;
+      }
+
+      const badgeColor = theme === "emerald" ? "text-emerald-700 bg-emerald-50" : "text-amber-700 bg-amber-50";
+      const dateLabel = theme === "emerald" ? "Concluído em" : "Início previsto";
+      const dateValue = (p) => theme === "emerald" ? (p.Entrega || "-") : (p.Inicio || "-");
+
+      container.innerHTML = items.map(p => `
+        <div class="border border-slate-200 rounded-lg p-3.5 hover:shadow-sm transition bg-white">
+          <div class="flex items-center justify-between gap-2 mb-1">
+            <span class="text-[10px] font-bold uppercase px-1.5 py-0.5 rounded ${badgeColor}">${p.ID || "PROJ"}</span>
+            <span class="text-[11px] text-slate-400">${dateLabel}: <strong class="text-slate-600">${dateValue(p)}</strong></span>
+          </div>
+          <h3 class="font-semibold text-slate-800 text-sm leading-snug">${p.Projeto || "Sem título"}</h3>
+          <p class="text-xs text-slate-500 mt-1.5 flex items-center gap-1">
+            <i data-lucide="user" class="w-3 h-3 text-slate-400"></i> ${p.Responsavel || "-"}
+          </p>
+          ${p.Notas ? `<p class="text-[11px] text-slate-500 mt-2 pt-2 border-t border-slate-100">${p.Notas}</p>` : ""}
+        </div>
+      `).join("");
+    }
+  </script>
+</body>
+</html>
